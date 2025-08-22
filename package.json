@@ -1,0 +1,53 @@
+{
+  "name": "nozzleverse",
+  "version": "1.0.0",
+  "description": "Virtual Reality 3D printer monitoring application with real-time G-code visualization",
+  "main": "server.js",
+  "scripts": {
+    "dev": "nodemon server.js",
+    "start": "node server.js",
+    "build": "npm run lint && npm run check-config",
+    "setup": "npm install && npm run check-config",
+    "check-config": "node -e \"const { loadConfig } = require('./config.js'); loadConfig(); console.log('Configuration loaded successfully');\"",
+    "lint": "eslint server.js config.js --fix",
+    "lint:check": "eslint server.js config.js",
+    "test-server": "curl -f http://127.0.0.1:8001/health >/dev/null 2>&1 && echo 'Server is running on port 8001' || echo 'Server not running'",
+    "logs": "tail -f *.log 2>/dev/null || echo 'No log files found'",
+    "stop": "pkill -f 'node server.js' && echo 'Server stopped' || echo 'Server not running'"
+  },
+  "keywords": [
+    "3d-printing",
+    "vr",
+    "webxr",
+    "aframe",
+    "gcode",
+    "moonraker",
+    "klipper",
+    "visualization",
+    "real-time",
+    "websocket",
+    "nodejs"
+  ],
+  "author": "Nozzleverse Contributors",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/msitarzewski/nozzleverse.git"
+  },
+  "bugs": {
+    "url": "https://github.com/msitarzewski/nozzleverse/issues"
+  },
+  "homepage": "https://github.com/msitarzewski/nozzleverse#readme",
+  "engines": {
+    "node": ">=16.0.0",
+    "npm": ">=8.0.0"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "ws": "^8.14.2"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1",
+    "eslint": "^8.52.0"
+  }
+}

@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <script src="https://cdn.jsdelivr.net/gh/aframevr/aframe@4b4c56093ffed6abcfc924d3ef25f8a849ea6fa5/dist/aframe-master.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/aframe-blink-controls/dist/aframe-blink-controls.min.js"></script>
+
+
+  <script>
+
+	// Example A-Frame component to handle Moonraker updates
+	document.addEventListener('DOMContentLoaded', function () {
+
+	// Use relative WebSocket URL to connect through our proxy
+	const ws = new WebSocket(`ws://${window.location.host}/websocket`);
+	const toolhead = document.querySelector('#toolhead');
+	const statusText = document.querySelector('#statusText');
+
+	ws.onopen = function() {
+		console.log('WebSocket Connection Opened');
+		ws.send(JSON.stringify({
+			jsonrpc: "2.0",
+			method: "printer.objects.subscribe",
+			params: {
+				objects: {
+					"print_stats": ["state", "filename", "progress"],
+					"toolhead": ["position"],
+					"gcode_move": ["position", "speed", "extrude_factor"]  // Subscribe to additional details
+				}
+			},
+			id: 2
+		}));
+	};
+
+	var scale = .1;
+	var currentFilename = null;
+
+	ws.onmessage = function(event) {
+		try {
+			const data = JSON.parse(event.data);
+			
+			// Basic validation
+			if (!data || typeof data !== 'object') {
+				console.warn('Invalid WebSocket message format');
+				return;
+			}
+
+		if (typeof data.result == 'object' && data.result.status) {
+			const printStats = data.result.status.print_stats;
+
+			// Check if a new G-code file has started printing
+			console.log(data);
+			if (printStats && typeof printStats === 'object' && 
+				printStats.state === "printing" && 
+				printStats.filename && 
+				currentFilename !== printStats.filename) {
+				loadGCodeFile(printStats.filename);
+				currentFilename = printStats.filename;  // Update the current filename to prevent reloading
+			}
+
+		}
+
+		if (data.method === "notify_status_update" && data.params && Array.isArray(data.params) && data.params[0]) {
+
+			console.log(data.params[0]);
+
+			const updateData = data.params[0];
+			
+			if (updateData.toolhead && updateData.toolhead.position && Array.isArray(updateData.toolhead.position)) {
+
+				const pos = updateData.toolhead.position;
+				if (pos.length >= 3 && typeof pos[0] === 'number' && typeof pos[1] === 'number' && typeof pos[2] === 'number') {
+					var xa = pos[0] * scale;
+					var za = -pos[1] * scale;
+					var ya = pos[2] * scale;
+
+					// Multiply by scale to reduce the size
+					toolhead.setAttribute('position', {x: xa, y: ya, z: za});
+					statusText.setAttribute('value', `Nozzle Position: X${xa.toFixed(2)} Y${ya.toFixed(2)} Z${za.toFixed(2)}`);
+					console.log(`Toolhead Position: X=${xa}, Y=${ya}, Z=${za}`);
+				}
+
+			}
+
+			// if (data.params[0].gcode_move) {
+			// 	const movePos = data.params[0].gcode_move.position;
+			// 	// Apply scale correctly by multiplying
+			// 	realTimeToolhead.setAttribute('position', {x: -movePos[0] * scale, y: -movePos[1] * scale, z: -movePos[2] * scale});
+			// 	// Logging scaled positions for debugging
+			// 	console.log(`Toolhead Position: X=${movePos[0] * scale}, Y=${movePos[1] * scale}, Z=${movePos[2] * scale}`);
+			// }
+
+		}
+		
+		} catch (error) {
+			console.error('Error processing WebSocket message:', error);
+		}
+
+	};
+
+	function loadGCodeFile(filename) {
+		// Validate filename
+		if (!filename || typeof filename !== 'string') {
+			console.error('Invalid filename provided to loadGCodeFile');
+			return;
+		}
+
+		const gcodeUrl = `gcodes/${encodeURIComponent(filename)}`; // URL to fetch G-code files
+		const gcodeViewer = document.querySelector('[gcode-viewer]');
+
+		if (gcodeViewer) {
+			gcodeViewer.setAttribute('gcode-viewer', 'src', gcodeUrl);
+			gcodeViewer.setAttribute('position', '0, 0, 0'); // Center the object
+			gcodeViewer.setAttribute('scale', '0.1, 0.1, 0.1'); // Scale the object
+			console.log(`Loading G-code file: ${filename}`);
+		} else {
+			console.error('GCode viewer component not found!');
+		}
+	}
+
+	ws.onerror = function(error) {
+		console.error('WebSocket Error:', error);
+	};
+
+	});
+
+  </script>
+
+</head>
+<body>
+
+	<a-scene>
+
+		<a-entity id="player">
+
+			<!-- camera -->
+			<a-entity id="camera" camera wasd-controls look-controls></a-entity>
+			<!-- hand controls -->
+			<a-entity id="left-hand" oculus-touch-controls="hand: left" blink-controls></a-entity>
+			<a-entity id="right-hand" oculus-touch-controls="hand: right" blink-controls></a-entity>
+
+		</a-entity>
+
+		<a-entity gcode-viewer="src: ''"></a-entity>
+		<a-sphere id="toolhead" position="0 0 0" radius=".1" scale=".1 .1 .1" color="red"></a-sphere>
+    	<a-text id="statusText" position="-1 1.5 -3" value="Initializing..." color="#FFFFFF"></a-text>
+		<a-plane color="#CCC" height="25" width="25" rotation="-90 0 0" position="12.5 0 -12.5"></a-plane>
+
+
+	</a-scene>
+
+
+  <script type="module">
+
+    import { GCodeLoader } from '/js/GCodeLoader.js';
+
+    AFRAME.registerComponent('gcode-viewer', {
+		schema: {
+			src: {type: 'asset'}
+		},
+
+		init: function() {
+			this.loader = new GCodeLoader();
+			// Placeholder for the loaded mesh for easy reference and removal
+			this.mesh = null;
+		},
+
+		update: function() {
+			if (this.data.src !== this.oldSrc) {
+				this.loadNewGCode(this.data.src);
+				this.oldSrc = this.data.src;
+			}
+		},
+
+		loadNewGCode: function(url) {
+			const el = this.el;
+			const loader = this.loader;
+
+			// Clear existing G-code visualization if present
+			if (this.mesh) {
+				el.removeObject3D('mesh');
+				this.mesh = null;
+			}
+
+			loader.load(url, function(object) {
+				if (object instanceof THREE.Object3D) {
+					el.setObject3D('mesh', object);
+					this.mesh = object;
+				} else {
+					console.error('Loaded object is not a THREE.Object3D:', object);
+				}
+			});
+		},
+
+		remove: function() {
+			if (this.mesh) {
+				this.el.removeObject3D('mesh');
+			}
+		}
+	});
+
+  </script>
+
+  <script>
+
+	// Example of adding a grid helper and axes helper to the scene
+	const scene = document.querySelector('a-scene').object3D;
+	const gridHelper = new THREE.GridHelper(200, 50);
+	const axesHelper = new THREE.AxesHelper(100);
+	scene.add(gridHelper);
+	scene.add(axesHelper);
+
+  </script>
+
+</body>
+</html>
